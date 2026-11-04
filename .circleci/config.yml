@@ -59,18 +59,27 @@ commands:
     parameters:
       text:
         type: string
+      channel:
+        type: string
+        default: "$SLACK_DEFAULT_CHANNEL"   # release jobs pass "$SLACK_RELEASES_CHANNEL" (UNVERIFIED env-var form, spike S8a)
+      skip-main:
+        type: boolean
+        default: true                       # main is owned by the native app for CI alerts; release timeline jobs set false
     steps:
       # Always at least one step: a false `when` would otherwise leave the job with zero steps (invalid).
       - run: echo "notify-orb=<< pipeline.parameters.notify-orb >>"
       - when:
-          condition: << pipeline.parameters.notify-orb >>
+          condition:
+            and:
+              - << pipeline.parameters.notify-orb >>
+              - << parameters.skip-main >>
           steps:
             - slack/notify:
                 # The orb derives CCI_STATUS from ITS OWN job (always success here), so use
                 # event: always with a custom message. Spike S9b checks this behaviour.
                 event: always
                 ignore_errors: false
-                # main is owned by the native app: never post from the orb on main.
+                channel: << parameters.channel >>
                 branch_pattern: "main"
                 invert_match: true
                 custom: |
@@ -81,6 +90,28 @@ commands:
                         "text": {
                           "type": "mrkdwn",
                           "text": "<< parameters.text >> on `$CIRCLE_BRANCH` (<< pipeline.project.git_url >>)"
+                        }
+                      }
+                    ]
+                  }
+      - when:
+          condition:
+            and:
+              - << pipeline.parameters.notify-orb >>
+              - not: << parameters.skip-main >>
+          steps:
+            - slack/notify:
+                event: always
+                ignore_errors: false
+                channel: << parameters.channel >>
+                custom: |
+                  {
+                    "blocks": [
+                      {
+                        "type": "section",
+                        "text": {
+                          "type": "mrkdwn",
+                          "text": "<< parameters.text >> (`$CIRCLE_SHA1`, <https://app.circleci.com/pipelines/workflows/$CIRCLE_WORKFLOW_ID|workflow>)"
                         }
                       }
                     ]
@@ -146,6 +177,18 @@ jobs:
       - notify:
           text: ":large_green_circle: CI passed"
 
+  notify-release:
+    # Release timeline for scene A6 (#releases). Orb route; flat posts unless S8a proves threading.
+    parameters:
+      text:
+        type: string
+    executor: base
+    steps:
+      - notify:
+          text: << parameters.text >>
+          channel: "$SLACK_RELEASES_CHANNEL"
+          skip-main: false
+
   deploy:
     parameters:
       target:
@@ -209,6 +252,11 @@ workflows:
           name: deploy-staging
           target: staging
           requires: [test]
+      - notify-release:
+          name: notify-staging-deployed
+          text: ":package: Staging deployed, awaiting approval for prod"
+          context: demo-slack
+          requires: [deploy-staging]
       - approve-prod:
           type: approval
           requires: [deploy-staging]
@@ -217,3 +265,8 @@ workflows:
           target: prod
           context: demo-deploy   # fake values only
           requires: [approve-prod]
+      - notify-release:
+          name: notify-prod-deployed
+          text: ":rocket: Production deployed"
+          context: demo-slack
+          requires: [deploy-prod]

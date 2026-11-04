@@ -21,3 +21,8 @@ Endpoints: `GET /health`, `POST /bills/split`, `POST /groups`, `GET /groups/:id`
 - `CLAUDE.md`, `.claude/settings.json`: guardrails for Claude Code.
 
 All staged scenarios, personas and seeded history in published content must be disclosed as staged.
+
+## Release timeline notifications (scene A6)
+`notify-release` jobs (staging deployed / prod deployed) post to `$SLACK_RELEASES_CHANNEL` through the orb, including on `main`
+(`skip-main: false`). Needs `SLACK_RELEASES_CHANNEL` in the `demo-slack` context (Phase 3). The env-var form of the orb
+`channel` parameter is UNVERIFIED until spike S8a; if it fails, hard-code the channel ID in the job. `notify-orb` is still false by default.
