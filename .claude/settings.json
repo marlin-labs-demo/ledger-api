@@ -1,0 +1,49 @@
+{
+  "$comment": "PLAN 7.1/5.2. Terminal-session guardrails. Advisory for Claude Code on the web (it loads CLAUDE.md only). MCP tool names below are UNVERIFIED guesses from research; replace with exact names from docs/evidence/mcp-tools.json after spike S7. Prefix per PLAN 5.2: mcp__circleci-mcp-server__",
+  "permissions": {
+    "allow": [
+      "Bash(npm test:*)",
+      "Bash(npm run lint:*)",
+      "Bash(npm run typecheck:*)",
+      "Bash(npm run build:*)",
+      "Bash(npm ci:*)",
+      "Bash(npm install:*)",
+      "Bash(npx vitest:*)",
+      "Bash(npx eslint:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git checkout:*)",
+      "Bash(git switch:*)",
+      "Bash(git branch:*)",
+      "Bash(git push origin claude/*)"
+    ],
+    "ask": [
+      "Bash(git push:*)",
+      "mcp__circleci-mcp-server__rerun_workflow",
+      "mcp__circleci-mcp-server__run_pipeline"
+    ],
+    "deny": [
+      "Edit(.circleci/**)",
+      "Edit(.demo/**)",
+      "Edit(scenarios/**)",
+      "Write(.circleci/**)",
+      "Write(.demo/**)",
+      "Write(scenarios/**)",
+      "Bash(git push origin main:*)",
+      "Bash(git push origin HEAD:main:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push --force-with-lease:*)",
+      "Bash(scripts/reset-demo.sh:*)",
+      "Bash(scripts/scenario.sh:*)",
+      "Bash(sed -i:* .circleci/*)",
+      "mcp__circleci-mcp-server__cancel_workflow",
+      "mcp__circleci-mcp-server__run_rollback_pipeline",
+      "mcp__claude_ai_*",
+      "mcp__linear*"
+    ]
+  }
+}

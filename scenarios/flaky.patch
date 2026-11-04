@@ -1,0 +1,25 @@
+diff --git a/test/flaky.test.ts b/test/flaky.test.ts
+index 75d5238..0962574 100644
+--- a/test/flaky.test.ts
++++ b/test/flaky.test.ts
+@@ -1,3 +1,4 @@
++import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+ import { describe, expect, it } from 'vitest';
+ import { splitBill } from '../src/money.js';
+ 
+@@ -26,3 +27,15 @@ describe('splitBill (seeded random inputs)', () => {
+     }
+   });
+ });
++
++// STAGED FLAKY-ONCE (scenario `flaky`, CUSTOM): fails the first time, passes once the marker exists.
++// In CI the .flaky directory is carried to a rerun of the same commit by save_cache/restore_cache.
++describe('staged flaky-once', () => {
++  it('passes only after a previous run left the marker', () => {
++    const marker = '.flaky/marker';
++    const seenBefore = existsSync(marker);
++    mkdirSync('.flaky', { recursive: true });
++    writeFileSync(marker, new Date().toISOString());
++    expect(seenBefore, 'staged first-run failure (rerun to pass)').toBe(true);
++  });
++});

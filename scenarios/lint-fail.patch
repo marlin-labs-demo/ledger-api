@@ -1,0 +1,12 @@
+diff --git a/src/routes.ts b/src/routes.ts
+index 4ddf706..0d0b10e 100644
+--- a/src/routes.ts
++++ b/src/routes.ts
+@@ -6,6 +6,7 @@ export function createApp(ledger: Ledger = new Ledger()): Express {
+   const app = express();
+   app.use(express.json());
+ 
++  const debugPayload: any = { startedAt: Date.now() };
+   app.get('/health', (_req, res) => {
+     res.json({ status: 'ok' });
+   });

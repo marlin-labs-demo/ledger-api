@@ -1,0 +1,22 @@
+# Copy to .demo/reset.conf (gitignored) and fill in. No org or repo name is hard-coded anywhere.
+# reset-demo.sh refuses to run if this file, the allow-list, or the confirm env var is missing/mismatched.
+
+# The GitHub org and repo this reset is allowed to touch.
+DEMO_GITHUB_ORG=""
+DEMO_REPO=""
+
+# Allow-list of exact remote URLs (space separated) that `origin` must equal. Must be non-empty.
+# Example shape: ALLOWED_REMOTES="git@github.com:<org>/<repo>.git https://github.com/<org>/<repo>.git"
+ALLOWED_REMOTES=""
+
+# Branch handling
+BASELINE_TAG="demo-baseline"
+MAIN_BRANCH="main"
+
+# Hooks for steps that talk to external systems (owned by the demo-ops repo). Each is a command
+# line run with `bash -c`. In --execute mode ALL must be set, otherwise nothing is touched.
+PAUSE_CMD=""    # (a) cancel running / on-hold workflows (needs a CircleCI write token)
+SETTLE_CMD=""   # (d) poll until main's pipeline is finished and green, with timeout
+ROTATE_CMD=""   # (e) rotate and relink Slack channels (runs LAST among destructive steps)
+VERIFY_CMD=""   # (g) 50-verify.sh
+SETTLE_TIMEOUT_SECS=900

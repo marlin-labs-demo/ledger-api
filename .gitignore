@@ -1,0 +1,14 @@
+node_modules/
+dist/
+test-results/
+.flaky/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+# Local demo config and state (never committed; see .demo/reset.conf.example)
+.demo/reset.conf
+.demo/active-scenarios
+.claude/settings.local.json
+.DS_Store

@@ -1,0 +1,219 @@
+version: 2.1
+
+# PLAN 7.2. Validate offline before any push. Parameters are used ONLY in job `environment`,
+# command steps and workflow `when` guards, never inside orbs (orbs cannot see pipeline parameters).
+
+orbs:
+  # TODO(S8a): re-pin after spike S8a. 6.1.3 is the GitHub release tag (2026-02-17); that this exact
+  # version resolves in the orb REGISTRY is UNVERIFIED. Run `circleci orb info circleci/slack@6.1.3`.
+  slack: circleci/slack@6.1.3
+  # TODO(S8a): 7.2.1 is the latest GitHub release seen in research (2025-10-20); registry resolution UNVERIFIED.
+  node: circleci/node@7.2.1
+
+parameters:
+  scenario:
+    description: "Staged scenario. Only read in job environments (slow, flaky, deploy-fail)."
+    type: enum
+    enum: [none, slow, flaky, deploy-fail]
+    default: none
+  run-release:
+    type: boolean
+    default: true
+  notify-orb:
+    # DELIBERATE DEVIATION from PLAN 7.2 (which says default true): default is FALSE for now.
+    # TODO(Phase 3): flip to true after spike S8a passes. Until then the `demo-slack` context is
+    # empty (no SLACK_ACCESS_TOKEN / SLACK_DEFAULT_CHANNEL), so the orb steps would fail.
+    type: boolean
+    default: false
+
+executors:
+  node:
+    docker:
+      - image: cimg/node:22.23   # pinned major.minor; cimg tag seen in research (Docker Hub, 2026-10-28)
+    resource_class: small
+    working_directory: ~/project
+  base:
+    docker:
+      - image: cimg/base:stable
+    resource_class: small
+
+commands:
+  install:
+    description: Restore cache and install deps without running install scripts (vuln-dep scenario is inert).
+    steps:
+      - checkout
+      - node/install-packages:
+          pkg-manager: npm
+          override-ci-command: npm ci --ignore-scripts
+  scenario-delay:
+    description: scenario=slow holds the job so a run can be watched, held and cancelled (scene A5).
+    steps:
+      - run:
+          name: Optional slow scenario delay
+          command: |
+            if [ "${SCENARIO:-none}" = "slow" ]; then
+              echo "scenario=slow: sleeping 420s"; sleep 420
+            fi
+  notify:
+    description: Post a Slack message via the orb. No-op unless the notify-orb parameter is true.
+    parameters:
+      text:
+        type: string
+    steps:
+      # Always at least one step: a false `when` would otherwise leave the job with zero steps (invalid).
+      - run: echo "notify-orb=<< pipeline.parameters.notify-orb >>"
+      - when:
+          condition: << pipeline.parameters.notify-orb >>
+          steps:
+            - slack/notify:
+                # The orb derives CCI_STATUS from ITS OWN job (always success here), so use
+                # event: always with a custom message. Spike S9b checks this behaviour.
+                event: always
+                ignore_errors: false
+                # main is owned by the native app: never post from the orb on main.
+                branch_pattern: "main"
+                invert_match: true
+                custom: |
+                  {
+                    "blocks": [
+                      {
+                        "type": "section",
+                        "text": {
+                          "type": "mrkdwn",
+                          "text": "<< parameters.text >> on `$CIRCLE_BRANCH` (<< pipeline.project.git_url >>)"
+                        }
+                      }
+                    ]
+                  }
+
+jobs:
+  lint:
+    executor: node
+    steps:
+      - install
+      - run: npm run lint
+      - run: npm run typecheck
+
+  test:
+    executor: node
+    environment:
+      SCENARIO: << pipeline.parameters.scenario >>
+    steps:
+      - install
+      - scenario-delay
+      # flaky-once staging (CUSTOM, disclosed as staged): scenarios/flaky.patch makes test/flaky.test.ts
+      # fail when .flaky/marker is absent and create it. This cache carries the marker to the rerun
+      # of the same SHA. In every other scenario the directory is empty and unused.
+      - restore_cache:
+          keys:
+            - flaky-marker-v1-{{ .Revision }}
+      - run:
+          name: Run tests
+          command: npm test
+      - save_cache:
+          when: always
+          key: flaky-marker-v1-{{ .Revision }}
+          paths:
+            - .flaky
+      - store_test_results:
+          path: test-results
+      - store_artifacts:
+          path: test-results
+
+  audit:
+    executor: node
+    steps:
+      - checkout
+      # No install scripts, ever: the vuln-dep scenario pins a package with a known advisory.
+      - run: npm ci --ignore-scripts
+      - run: npm audit --audit-level=high
+
+  ci-gate:
+    executor: base
+    steps:
+      - run: echo "lint, test and audit all passed"
+
+  notify-fail:
+    # No checkout, no npm: this job (and notify-success) are the only ones that attach demo-slack.
+    executor: base
+    steps:
+      - notify:
+          text: ":red_circle: CI failed"
+
+  notify-success:
+    executor: base
+    steps:
+      - notify:
+          text: ":large_green_circle: CI passed"
+
+  deploy:
+    parameters:
+      target:
+        type: enum
+        enum: [staging, prod]
+    executor: base
+    environment:
+      SCENARIO: << pipeline.parameters.scenario >>
+    steps:
+      - checkout
+      - run: scripts/fake-deploy.sh << parameters.target >>
+
+workflows:
+  # Every non-demo push. demo/* branches are inert: no pipeline work until a real branch/PR is used.
+  ci:
+    when:
+      not:
+        matches:
+          pattern: "^demo/.*$"
+          value: << pipeline.git.branch >>
+    jobs:
+      - lint
+      - test
+      - audit
+      - ci-gate:
+          requires: [lint, test, audit]
+      # TODO(S9b): status-gated `requires` syntax and fan-in behaviour are UNVERIFIED. One job definition,
+      # one instance per upstream job so each instance has unambiguous semantics (a single instance
+      # requiring all three [failed] may only fire when ALL three fail).
+      - notify-fail:
+          name: notify-fail-lint
+          context: demo-slack
+          requires:
+            - lint:
+                - failed
+      - notify-fail:
+          name: notify-fail-test
+          context: demo-slack
+          requires:
+            - test:
+                - failed
+      - notify-fail:
+          name: notify-fail-audit
+          context: demo-slack
+          requires:
+            - audit:
+                - failed
+      - notify-success:
+          context: demo-slack
+          requires: [ci-gate]
+
+  # main only; run-release lets a pipeline be started without the release workflow.
+  release:
+    when:
+      and:
+        - equal: [main, << pipeline.git.branch >>]
+        - << pipeline.parameters.run-release >>
+    jobs:
+      - test
+      - deploy:
+          name: deploy-staging
+          target: staging
+          requires: [test]
+      - approve-prod:
+          type: approval
+          requires: [deploy-staging]
+      - deploy:
+          name: deploy-prod
+          target: prod
+          context: demo-deploy   # fake values only
+          requires: [approve-prod]

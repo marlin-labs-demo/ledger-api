@@ -1,0 +1,7 @@
+# Supported by PLAN RT-CC2 (ruleset/CODEOWNERS to keep Claude out of CI config). Only enforced when
+# branch protection "Require review from Code Owners" is on (availability on private Free repos: UNVERIFIED).
+# Replace the placeholder with the demo org's owner handle at setup time; no org is hard-coded here.
+/.circleci/   @REPLACE_WITH_DEMO_OWNER
+/scenarios/   @REPLACE_WITH_DEMO_OWNER
+/.demo/       @REPLACE_WITH_DEMO_OWNER
+/scripts/     @REPLACE_WITH_DEMO_OWNER
