@@ -13,7 +13,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "lint": "eslint .",
-    "audit:ci": "npm audit --audit-level=high"
+    "audit:ci": "npm audit --omit=dev --audit-level=high"
   },
   "dependencies": {
     "express": "^5.3.0"

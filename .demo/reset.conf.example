@@ -15,8 +15,11 @@ MAIN_BRANCH="main"
 
 # Hooks for steps that talk to external systems (owned by the demo-ops repo). Each is a command
 # line run with `bash -c`. In --execute mode ALL must be set, otherwise nothing is touched.
-PAUSE_CMD=""    # (a) cancel running / on-hold workflows (needs a CircleCI write token)
-SETTLE_CMD=""   # (d) poll until main's pipeline is finished and green, with timeout
+# Hooks see RESET_BASE_SHA (baseline commit) and RESET_MAIN_PUSHED (1 or 0) in their environment.
+PAUSE_CMD=""    # (a) cancel running / on-hold workflows, including any open approve-prod hold (CircleCI write token)
+SETTLE_CMD=""   # (d) poll until the `ci` workflow of the pipeline for $RESET_BASE_SHA is finished and green, with
+                #     timeout. Wait on `ci` only, never on `release`: a push never starts `release` (run-release
+                #     defaults to false), so no approval hold is involved. Skipped when RESET_MAIN_PUSHED=0.
 ROTATE_CMD=""   # (e) rotate and relink Slack channels (runs LAST among destructive steps)
 VERIFY_CMD=""   # (g) 50-verify.sh
 SETTLE_TIMEOUT_SECS=900

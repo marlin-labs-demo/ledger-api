@@ -26,11 +26,11 @@ index b645e4f..0fc2404 100644
        "version": "1.4.5",
        "resolved": "https://registry.npmjs.org/magic-string/-/magic-string-1.4.5.tgz",
 diff --git a/package.json b/package.json
-index 7f2e9f5..b8b36a8 100644
+index a7a4655..d9b9467 100644
 --- a/package.json
 +++ b/package.json
 @@ -16,7 +16,8 @@
-     "audit:ci": "npm audit --audit-level=high"
+     "audit:ci": "npm audit --omit=dev --audit-level=high"
    },
    "dependencies": {
 -    "express": "^5.3.0"

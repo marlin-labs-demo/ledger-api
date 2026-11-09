@@ -14,15 +14,47 @@ Endpoints: `GET /health`, `POST /bills/split`, `POST /groups`, `GET /groups/:id`
 `GET /groups/:id/balances`. Money is handled as integer cents (`src/money.ts`).
 
 ## Demo tooling
-- `.circleci/config.yml`: workflows `ci` (lint, test, audit, gate, notify) and `release` (staging, approval, prod; fake deploys).
-  `demo/*` branches are inert. `notify-orb` defaults to false until the Slack orb is wired (Phase 3).
+- `.circleci/config.yml`: workflows `ci` (lint, test, audit, gate, notify) and `release` (lint, test, audit, staging,
+  approval, prod; fake deploys). Exactly one runs per pipeline; `demo/*` branches are inert. `notify-orb` defaults to false
+  until the Slack orb is wired (Phase 3). See "Pipelines" below.
 - `scenarios/` and `scripts/scenario.sh`: staged failures (see `scenarios/README.md`).
-- `scripts/reset-demo.sh`: dry-run by default; needs `.demo/reset.conf` (see `.demo/reset.conf.example`) and `DEMO_RESET_CONFIRM`.
+- `scripts/reset-demo.sh`: dry-run by default; `--execute` (alias `--apply`) only after Roger approves that run. Needs
+  `.demo/reset.conf` (see `.demo/reset.conf.example`) and `DEMO_RESET_CONFIRM`. Branch deletions and the `main` reset go
+  out as ONE atomic push with explicit leases, so a refusal (main moved, or main protected) changes nothing. It never
+  edits branch protection (D6, repo visibility, is still OPEN).
+- Commit identity: local git config `user.name "Demo Bot"`, `user.email demo-bot@example.invalid` (set in `.git/config`,
+  not committed; re-set it after any fresh clone: `git config user.name "Demo Bot"; git config user.email demo-bot@example.invalid`).
 - `CLAUDE.md`, `.claude/settings.json`: guardrails for Claude Code.
 
 All staged scenarios, personas and seeded history in published content must be disclosed as staged.
 
+## Pipelines
+| How the pipeline starts | Workflow that runs | Hold? |
+|---|---|---|
+| Push to any branch except `demo/*` (including `main`) | `ci`: lint, test, audit, ci-gate, notify-* | no |
+| CircleCI web app, project, branch `main`, **Trigger Pipeline**, Add Parameters: boolean `run-release` = `true` (optionally string `scenario` = `slow` / `deploy-fail`) | `release`: lint, test, audit, deploy-staging, approve-prod, deploy-prod (needs approve-prod AND lint, test, audit) | yes, `approve-prod` |
+| Push to `demo/*` | none (inert) | no |
+
+`run-release` defaults to false, so a push never runs tests twice, never posts a staging message and never leaves an
+approval hold open. The web-app trigger was chosen over a tag trigger: no tag filters and no tags to clean up on reset.
+That the Trigger Pipeline dialog offers parameters for a GitHub App project is UNVERIFIED until the first live release run.
+
+## Slack orb contract (`demo-slack` context)
+The `demo-slack` context must exist even while `notify-orb=false` (the notify jobs attach it). For `notify-orb=true` it
+must hold all three variables; values are channel IDs (for example `C0123456789`), not `#names`:
+
+| Context variable | Meaning |
+|---|---|
+| `SLACK_ACCESS_TOKEN` | Bot token. This is the only name the circleci/slack orb reads. If a script uploads it from the Keychain item `SLACK_ORB_BOT_TOKEN`, it lands in the context as `SLACK_ACCESS_TOKEN`. |
+| `SLACK_DEFAULT_CHANNEL` | ID of `#builds` for recording (`#builds-rehearsal` during spikes and rehearsals) |
+| `SLACK_RELEASES_CHANNEL` | ID of `#releases` |
+
+With `notify-orb=true`, every notify job first runs a guard step that FAILS the job (red) if any of the three is missing
+or empty, or a channel looks like `#name`. It prints variable names only, never values. Without the guard the orb goes
+green and posts nothing when a channel is unset (F7, review 2026-11-04).
+
 ## Release timeline notifications (scene A6)
 `notify-release` jobs (staging deployed / prod deployed) post to `$SLACK_RELEASES_CHANNEL` through the orb, including on `main`
-(`skip-main: false`). Needs `SLACK_RELEASES_CHANNEL` in the `demo-slack` context (Phase 3). The env-var form of the orb
+(`skip-main: false`), so a full release run with `notify-orb=true` gives TWO orb posts in #releases (staging deployed, prod
+deployed). They run only in a `release` pipeline (see "Pipelines"). The env-var form of the orb
 `channel` parameter is UNVERIFIED until spike S8a; if it fails, hard-code the channel ID in the job. `notify-orb` is still false by default.

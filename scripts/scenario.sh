@@ -26,6 +26,8 @@ case "$mode" in
   on)
     git apply --check "$patch" || { echo "cannot apply $patch (already on, or tree diverged)" >&2; exit 1; }
     git apply "$patch"
+    # Re-arm the staged flaky-once test locally: its first run must fail again (CI uses a per-pipeline cache).
+    if [ "$name" = "flaky" ]; then rm -rf .flaky; fi
     echo "$name" >> "$state"
     echo "scenario '$name' ON. Review with: git diff"
     if [ "$name" = "vuln-dep" ]; then echo "note: run 'npm ci --ignore-scripts' to refresh node_modules"; fi
@@ -33,6 +35,7 @@ case "$mode" in
   off)
     git apply -R --check "$patch" || { echo "cannot revert $patch (not applied?)" >&2; exit 1; }
     git apply -R "$patch"
+    if [ "$name" = "flaky" ]; then rm -rf .flaky; fi
     if [ -f "$state" ]; then grep -vx "$name" "$state" > "$state.tmp" || true; mv "$state.tmp" "$state"; fi
     echo "scenario '$name' OFF."
     ;;

@@ -4,6 +4,15 @@ Fictional bill-splitting API used in a CircleCI + Slack + Claude Code demo. Thes
 `.claude/settings.json` denies some of them in terminal sessions, but Claude Code on the web only loads
 this file. Follow them either way.
 
+Scope: these rules govern Claude Code working IN this repo as a demo participant (Track B, deferred) and any
+ad-hoc Claude session here. They do not cover the presenter's setup tooling: the first push of `main` and the
+`demo-baseline` tag is made only by `demo-ops/scripts/60-github-bootstrap.sh --apply` (or by Roger), and a reset
+only by `scripts/reset-demo.sh --execute`, each run approved by Roger in the permission prompt. A bare
+`git push` to `main` from a Claude session is never part of any guide.
+
+Commit identity: this repo's local git config is `user.name "Demo Bot"`, `user.email demo-bot@example.invalid`.
+Never override it, and never commit with a personal or work address.
+
 ## Hard rules
 - NEVER edit `.circleci/`, `scenarios/` or `.demo/`. If CI config seems wrong, say so in the PR; a human changes it.
 - NEVER push to `main`, never force-push. Work on a `claude/<short-topic>` branch and open a PR.
@@ -19,7 +28,7 @@ this file. Follow them either way.
 - Install: `npm ci --ignore-scripts`
 - Tests: `npm test` (Vitest; JUnit output goes to `test-results/junit.xml`)
 - Lint: `npm run lint`; types: `npm run typecheck`
-- Security: `npm audit --audit-level=high` (needs registry access)
+- Security: `npm audit --omit=dev --audit-level=high` (runtime dependencies only; needs registry access)
 - Run locally: `npm start` (port 3000)
 
 ## Layout
@@ -27,7 +36,8 @@ this file. Follow them either way.
   `src/routes.ts` Express app; `src/server.ts` entrypoint. Tests in `test/`.
 
 ## Reading CI failures
-1. Identify which job failed: `lint`, `test` or `audit` (workflow `ci`); `deploy-prod` (workflow `release`).
+1. Identify which job failed: `lint`, `test` or `audit` (workflow `ci`, or the same jobs at the start of workflow
+   `release`); `deploy-staging` / `deploy-prod` (workflow `release`, which only runs when triggered by a human).
 2. Reproduce locally with the matching command above before changing code.
 3. `test` failure: read the failing assertion in the log, fix the source, not the test, unless the test is wrong.
 4. `lint` failure: fix the code; do not disable rules.

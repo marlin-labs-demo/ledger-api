@@ -17,12 +17,23 @@ parameters:
     enum: [none, slow, flaky, deploy-fail]
     default: none
   run-release:
+    # F4 (review 2026-11-04). Default FALSE: a push (main or any other branch) runs ONLY `ci`, so there are
+    # no duplicate tests, no staging post and no approval hold left open. A release is started explicitly:
+    # CircleCI web app > project > branch main > "Trigger Pipeline" > Add Parameters > boolean
+    # run-release = true (plus scenario if a scene needs it). That pipeline runs ONLY `release`, which
+    # runs lint, test and audit itself before staging, the approval hold and prod.
+    # Chosen over a tag trigger: no tag filters, no tag pushes to clean up in reset-demo.sh, and the
+    # scenes already use Trigger Pipeline. Web-app parameters are documented by CircleCI ("Add
+    # Parameters"); that the dialog offers them for a GitHub App project is UNVERIFIED until the first
+    # live release run. If the dialog does not offer it, stop and ask Roger; do not flip this default.
+    description: "true = run the release workflow (main only) instead of ci. Set via the web app Trigger Pipeline dialog."
     type: boolean
-    default: true
+    default: false
   notify-orb:
-    # DELIBERATE DEVIATION from PLAN 7.2 (which says default true): default is FALSE for now.
-    # TODO(Phase 3): flip to true after spike S8a passes. Until then the `demo-slack` context is
-    # empty (no SLACK_ACCESS_TOKEN / SLACK_DEFAULT_CHANNEL), so the orb steps would fail.
+    # DELIBERATE DEVIATION from PLAN 7.2 (which says default true): default is FALSE.
+    # TODO(Phase 3): flip to true only after spike S8a passes. With notify-orb=true every notify job
+    # first runs a guard step that FAILS the job (red, not silently green) unless the demo-slack
+    # context provides SLACK_ACCESS_TOKEN, SLACK_DEFAULT_CHANNEL and SLACK_RELEASES_CHANNEL (F7).
     type: boolean
     default: false
 
@@ -34,7 +45,7 @@ executors:
     working_directory: ~/project
   base:
     docker:
-      - image: cimg/base:stable
+      - image: cimg/base:2026.10   # pinned monthly tag (Docker Hub, 2026-10-28); `stable` is frozen (FC-5)
     resource_class: small
 
 commands:
@@ -54,6 +65,32 @@ commands:
             if [ "${SCENARIO:-none}" = "slow" ]; then
               echo "scenario=slow: sleeping 420s"; sleep 420
             fi
+  slack-context-guard:
+    description: >-
+      F7: fail loudly when the demo-slack context is incomplete. Without this, a missing channel makes
+      the orb exit 0 and post nothing (job green, no message). Prints variable NAMES only, never values.
+    steps:
+      - run:
+          name: Check demo-slack context (SLACK_ACCESS_TOKEN, SLACK_DEFAULT_CHANNEL, SLACK_RELEASES_CHANNEL)
+          command: |
+            missing=""
+            bad=""
+            for v in SLACK_ACCESS_TOKEN SLACK_DEFAULT_CHANNEL SLACK_RELEASES_CHANNEL; do
+              val="${!v:-}"
+              if [ -z "$val" ]; then missing="$missing $v"; continue; fi
+              case "$v:$val" in
+                SLACK_ACCESS_TOKEN:*) ;;
+                *:\#*|*:*" "*) bad="$bad $v" ;;
+              esac
+            done
+            if [ -n "$missing" ] || [ -n "$bad" ]; then
+              echo "notify-orb=true but the demo-slack context is not usable:" >&2
+              [ -z "$missing" ] || echo "  missing or empty:$missing" >&2
+              [ -z "$bad" ] || echo "  not a channel ID (use the ID, for example C0123456789, not #name):$bad" >&2
+              echo "Fix the context (Organization Settings > Contexts > demo-slack) or rerun with notify-orb=false." >&2
+              exit 1
+            fi
+            echo "demo-slack context OK (3 variables present; values not printed)"
   notify:
     description: Post a Slack message via the orb. No-op unless the notify-orb parameter is true.
     parameters:
@@ -67,7 +104,11 @@ commands:
         default: true                       # main is owned by the native app for CI alerts; release timeline jobs set false
     steps:
       # Always at least one step: a false `when` would otherwise leave the job with zero steps (invalid).
-      - run: echo "notify-orb=<< pipeline.parameters.notify-orb >>"
+      - run: echo "notify-orb=<< pipeline.parameters.notify-orb >> (false = orb disabled; the native CircleCI Slack app posts CI alerts)"
+      - when:
+          condition: << pipeline.parameters.notify-orb >>
+          steps:
+            - slack-context-guard
       - when:
           condition:
             and:
@@ -133,17 +174,21 @@ jobs:
       - install
       - scenario-delay
       # flaky-once staging (CUSTOM, disclosed as staged): scenarios/flaky.patch makes test/flaky.test.ts
-      # fail when .flaky/marker is absent and create it. This cache carries the marker to the rerun
-      # of the same SHA. In every other scenario the directory is empty and unused.
+      # fail when .flaky/marker is absent and create it. This cache carries the marker to a RERUN within
+      # the same pipeline. Keyed on pipeline.id, not the commit SHA: caches are immutable, so a SHA key
+      # would keep the marker for the cache lifetime and make every retake of the same commit (for example
+      # a re-pushed golden/* branch) go green on the first run. A new pipeline = a fresh, failing first run.
+      # That a workflow rerun keeps the same pipeline.id is expected but UNVERIFIED until the first live run.
+      # In every other scenario the directory is empty and unused.
       - restore_cache:
           keys:
-            - flaky-marker-v1-{{ .Revision }}
+            - flaky-marker-v2-<< pipeline.id >>
       - run:
           name: Run tests
           command: npm test
       - save_cache:
           when: always
-          key: flaky-marker-v1-{{ .Revision }}
+          key: flaky-marker-v2-<< pipeline.id >>
           paths:
             - .flaky
       - store_test_results:
@@ -157,7 +202,9 @@ jobs:
       - checkout
       # No install scripts, ever: the vuln-dep scenario pins a package with a known advisory.
       - run: npm ci --ignore-scripts
-      - run: npm audit --audit-level=high
+      # Runtime dependencies only: dev tools carry advisories that are not shipped and would make the
+      # green baseline noisy. vuln-dep adds lodash as a runtime dependency, so it still goes red.
+      - run: npm audit --omit=dev --audit-level=high
 
   ci-gate:
     executor: base
@@ -165,7 +212,8 @@ jobs:
       - run: echo "lint, test and audit all passed"
 
   notify-fail:
-    # No checkout, no npm: this job (and notify-success) are the only ones that attach demo-slack.
+    # No checkout, no npm. Only the notify-* jobs attach demo-slack. The context must EXIST even while
+    # notify-orb=false (a job naming a missing context errors); it may be empty until Phase 3.
     executor: base
     steps:
       - notify:
@@ -202,13 +250,21 @@ jobs:
       - run: scripts/fake-deploy.sh << parameters.target >>
 
 workflows:
-  # Every non-demo push. demo/* branches are inert: no pipeline work until a real branch/PR is used.
+  # Exactly one workflow runs per pipeline:
+  #   push to any branch except demo/*           -> ci only (no hold, no deploys)
+  #   Trigger Pipeline on main, run-release=true  -> release only (lint, test, audit, staging, hold, prod)
+  #   demo/* branches are inert: no workflow (CircleCI shows the pipeline with no workflows).
   ci:
     when:
-      not:
-        matches:
-          pattern: "^demo/.*$"
-          value: << pipeline.git.branch >>
+      and:
+        - not:
+            matches:
+              pattern: "^demo/.*$"
+              value: << pipeline.git.branch >>
+        - not:
+            and:
+              - equal: [main, << pipeline.git.branch >>]
+              - << pipeline.parameters.run-release >>
     jobs:
       - lint
       - test
@@ -218,6 +274,7 @@ workflows:
       # TODO(S9b): status-gated `requires` syntax and fan-in behaviour are UNVERIFIED. One job definition,
       # one instance per upstream job so each instance has unambiguous semantics (a single instance
       # requiring all three [failed] may only fire when ALL three fail).
+      # OPEN (D8): the review recommends dropping these fan-in notify jobs for Track A; not decided yet.
       - notify-fail:
           name: notify-fail-lint
           context: demo-slack
@@ -240,18 +297,21 @@ workflows:
           context: demo-slack
           requires: [ci-gate]
 
-  # main only; run-release lets a pipeline be started without the release workflow.
+  # Explicit release only: main AND run-release=true (set in the web app Trigger Pipeline dialog).
+  # Runs its own lint/test/audit, so it never duplicates a `ci` run of the same pipeline.
   release:
     when:
       and:
         - equal: [main, << pipeline.git.branch >>]
         - << pipeline.parameters.run-release >>
     jobs:
+      - lint
       - test
+      - audit
       - deploy:
           name: deploy-staging
           target: staging
-          requires: [test]
+          requires: [lint, test, audit]
       - notify-release:
           name: notify-staging-deployed
           text: ":package: Staging deployed, awaiting approval for prod"
@@ -264,7 +324,8 @@ workflows:
           name: deploy-prod
           target: prod
           context: demo-deploy   # fake values only
-          requires: [approve-prod]
+          # Explicit gate: prod needs the approval AND green lint, test and audit (F4).
+          requires: [approve-prod, lint, test, audit]
       - notify-release:
           name: notify-prod-deployed
           text: ":rocket: Production deployed"
