@@ -14,7 +14,7 @@ Endpoints: `GET /health`, `POST /bills/split`, `POST /groups`, `GET /groups/:id`
 `GET /groups/:id/balances`. Money is handled as integer cents (`src/money.ts`).
 
 ## Demo tooling
-- `.circleci/config.yml`: workflows `ci` (lint, test, audit, gate, notify) and `release` (lint, test, audit, staging,
+- `.circleci/config.yml`: workflows `ci` (lint, test, audit, gate) and `release` (lint, test, audit, staging,
   approval, prod; fake deploys). Exactly one runs per pipeline; `demo/*` branches are inert. `notify-orb` defaults to false
   until the Slack orb is wired (Phase 3). See "Pipelines" below.
 - `scenarios/` and `scripts/scenario.sh`: staged failures (see `scenarios/README.md`).
@@ -31,7 +31,7 @@ All staged scenarios, personas and seeded history in published content must be d
 ## Pipelines
 | How the pipeline starts | Workflow that runs | Hold? |
 |---|---|---|
-| Push to any branch except `demo/*` (including `main`) | `ci`: lint, test, audit, ci-gate, notify-* | no |
+| Push to any branch except `demo/*` (including `main`) | `ci`: lint, test, audit, ci-gate | no |
 | CircleCI web app, project, branch `main`, **Trigger Pipeline**, Add Parameters: boolean `run-release` = `true` (optionally string `scenario` = `slow` / `deploy-fail`) | `release`: lint, test, audit, deploy-staging, approve-prod, deploy-prod (needs approve-prod AND lint, test, audit) | yes, `approve-prod` |
 | Push to `demo/*` | none (inert) | no |
 
@@ -40,7 +40,7 @@ approval hold open. The web-app trigger was chosen over a tag trigger: no tag fi
 That the Trigger Pipeline dialog offers parameters for a GitHub App project is UNVERIFIED until the first live release run.
 
 ## Slack orb contract (`demo-slack` context)
-The `demo-slack` context must exist even while `notify-orb=false` (the notify jobs attach it). For `notify-orb=true` it
+The `demo-slack` context must exist even while `notify-orb=false` (the `notify-release` jobs attach it). For `notify-orb=true` it
 must hold all three variables; values are channel IDs (for example `C0123456789`), not `#names`:
 
 | Context variable | Meaning |
@@ -49,12 +49,13 @@ must hold all three variables; values are channel IDs (for example `C0123456789`
 | `SLACK_DEFAULT_CHANNEL` | ID of `#builds` for recording (`#builds-rehearsal` during spikes and rehearsals) |
 | `SLACK_RELEASES_CHANNEL` | ID of `#releases` |
 
-With `notify-orb=true`, every notify job first runs a guard step that FAILS the job (red) if any of the three is missing
+With `notify-orb=true`, every `notify-release` job first runs a guard step that FAILS the job (red) if any of the three is missing
 or empty, or a channel looks like `#name`. It prints variable names only, never values. Without the guard the orb goes
 green and posts nothing when a channel is unset (F7, review 2026-11-04).
 
 ## Release timeline notifications (scene A6)
-`notify-release` jobs (staging deployed / prod deployed) post to `$SLACK_RELEASES_CHANNEL` through the orb, including on `main`
-(`skip-main: false`), so a full release run with `notify-orb=true` gives TWO orb posts in #releases (staging deployed, prod
+D8 (2026-11-30): these are the ONLY orb posts. `ci` has no notify jobs; CI alerts come from the native CircleCI Slack app.
+
+`notify-release` jobs (staging deployed / prod deployed) post to `$SLACK_RELEASES_CHANNEL` through the orb, so a full release run with `notify-orb=true` gives TWO orb posts in #releases (staging deployed, prod
 deployed). They run only in a `release` pipeline (see "Pipelines"). The env-var form of the orb
 `channel` parameter is UNVERIFIED until spike S8a; if it fails, hard-code the channel ID in the job. `notify-orb` is still false by default.

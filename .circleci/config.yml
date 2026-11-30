@@ -31,6 +31,7 @@ parameters:
     default: false
   notify-orb:
     # DELIBERATE DEVIATION from PLAN 7.2 (which says default true): default is FALSE.
+    # Only the release workflow's notify-release jobs use the orb (D8, 2026-11-30).
     # TODO(Phase 3): flip to true only after spike S8a passes. With notify-orb=true every notify job
     # first runs a guard step that FAILS the job (red, not silently green) unless the demo-slack
     # context provides SLACK_ACCESS_TOKEN, SLACK_DEFAULT_CHANNEL and SLACK_RELEASES_CHANNEL (F7).
@@ -92,16 +93,15 @@ commands:
             fi
             echo "demo-slack context OK (3 variables present; values not printed)"
   notify:
-    description: Post a Slack message via the orb. No-op unless the notify-orb parameter is true.
+    description: >-
+      Post one release-timeline message via the orb (D8, 2026-11-30: the orb is used ONLY for the
+      release timeline; the native CircleCI Slack app posts every CI alert). No-op unless notify-orb=true.
     parameters:
       text:
         type: string
       channel:
         type: string
-        default: "$SLACK_DEFAULT_CHANNEL"   # release jobs pass "$SLACK_RELEASES_CHANNEL" (UNVERIFIED env-var form, spike S8a)
-      skip-main:
-        type: boolean
-        default: true                       # main is owned by the native app for CI alerts; release timeline jobs set false
+        default: "$SLACK_RELEASES_CHANNEL"   # UNVERIFIED env-var form, spike S8a
     steps:
       # Always at least one step: a false `when` would otherwise leave the job with zero steps (invalid).
       - run: echo "notify-orb=<< pipeline.parameters.notify-orb >> (false = orb disabled; the native CircleCI Slack app posts CI alerts)"
@@ -109,39 +109,9 @@ commands:
           condition: << pipeline.parameters.notify-orb >>
           steps:
             - slack-context-guard
-      - when:
-          condition:
-            and:
-              - << pipeline.parameters.notify-orb >>
-              - << parameters.skip-main >>
-          steps:
             - slack/notify:
                 # The orb derives CCI_STATUS from ITS OWN job (always success here), so use
-                # event: always with a custom message. Spike S9b checks this behaviour.
-                event: always
-                ignore_errors: false
-                channel: << parameters.channel >>
-                branch_pattern: "main"
-                invert_match: true
-                custom: |
-                  {
-                    "blocks": [
-                      {
-                        "type": "section",
-                        "text": {
-                          "type": "mrkdwn",
-                          "text": "<< parameters.text >> on `$CIRCLE_BRANCH` (<< pipeline.project.git_url >>)"
-                        }
-                      }
-                    ]
-                  }
-      - when:
-          condition:
-            and:
-              - << pipeline.parameters.notify-orb >>
-              - not: << parameters.skip-main >>
-          steps:
-            - slack/notify:
+                # event: always with a custom message.
                 event: always
                 ignore_errors: false
                 channel: << parameters.channel >>
@@ -211,22 +181,10 @@ jobs:
     steps:
       - run: echo "lint, test and audit all passed"
 
-  notify-fail:
-    # No checkout, no npm. Only the notify-* jobs attach demo-slack. The context must EXIST even while
-    # notify-orb=false (a job naming a missing context errors); it may be empty until Phase 3.
-    executor: base
-    steps:
-      - notify:
-          text: ":red_circle: CI failed"
-
-  notify-success:
-    executor: base
-    steps:
-      - notify:
-          text: ":large_green_circle: CI passed"
-
   notify-release:
     # Release timeline for scene A6 (#releases). Orb route; flat posts unless S8a proves threading.
+    # No checkout, no npm. Only these jobs attach demo-slack. The context must EXIST even while
+    # notify-orb=false (a job naming a missing context errors); it may be empty until Phase 3.
     parameters:
       text:
         type: string
@@ -234,8 +192,6 @@ jobs:
     steps:
       - notify:
           text: << parameters.text >>
-          channel: "$SLACK_RELEASES_CHANNEL"
-          skip-main: false
 
   deploy:
     parameters:
@@ -271,31 +227,7 @@ workflows:
       - audit
       - ci-gate:
           requires: [lint, test, audit]
-      # TODO(S9b): status-gated `requires` syntax and fan-in behaviour are UNVERIFIED. One job definition,
-      # one instance per upstream job so each instance has unambiguous semantics (a single instance
-      # requiring all three [failed] may only fire when ALL three fail).
-      # OPEN (D8): the review recommends dropping these fan-in notify jobs for Track A; not decided yet.
-      - notify-fail:
-          name: notify-fail-lint
-          context: demo-slack
-          requires:
-            - lint:
-                - failed
-      - notify-fail:
-          name: notify-fail-test
-          context: demo-slack
-          requires:
-            - test:
-                - failed
-      - notify-fail:
-          name: notify-fail-audit
-          context: demo-slack
-          requires:
-            - audit:
-                - failed
-      - notify-success:
-          context: demo-slack
-          requires: [ci-gate]
+      # D8 (2026-11-30): no orb notify jobs in ci. CI alerts come from the native CircleCI Slack app.
 
   # Explicit release only: main AND run-release=true (set in the web app Trigger Pipeline dialog).
   # Runs its own lint/test/audit, so it never duplicates a `ci` run of the same pipeline.
