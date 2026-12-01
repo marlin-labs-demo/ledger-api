@@ -10,8 +10,22 @@ npm run lint
 npm start       # http://localhost:3000
 ```
 
-Endpoints: `GET /health`, `POST /bills/split`, `POST /groups`, `GET /groups/:id`, `POST /groups/:id/expenses`,
-`GET /groups/:id/balances`. Money is handled as integer cents (`src/money.ts`).
+Money is handled as integer cents (`src/money.ts`). Amounts in requests and responses are decimal strings or numbers
+in the bill's currency, for example `"100.00"`.
+
+## HTTP endpoints
+
+| Method and path | Body | Returns |
+|---|---|---|
+| `GET /health` | none | service status |
+| `POST /bills/split` | `total`, `parties` or `weights`, optional `tipPercent` | `total` with tip and the list of `shares` |
+| `POST /groups` | `name`, `members` (array) | the new group (201) |
+| `GET /groups/:id` | none | the group with its expenses |
+| `POST /groups/:id/expenses` | `description`, `paidBy`, `amount`, optional `participants` | the new expense (201) |
+| `GET /groups/:id/balances` | none | each member's balance |
+
+Example: `curl -s localhost:3000/bills/split -H 'content-type: application/json' -d '{"total": "100.00", "parties": 3}'`
+returns three shares that add up to the total.
 
 ## Demo tooling
 - `.circleci/config.yml`: workflows `ci` (lint, test, audit, gate) and `release` (lint, test, audit, staging,
