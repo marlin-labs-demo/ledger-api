@@ -16,7 +16,8 @@
     "audit:ci": "npm audit --omit=dev --audit-level=high"
   },
   "dependencies": {
-    "express": "^5.3.0"
+    "express": "^5.3.0",
+    "lodash": "^4.17.20"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
