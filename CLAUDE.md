@@ -47,7 +47,10 @@ Never override it, and never commit with a personal or work address.
 
 ## Tools in terminal sessions (MCP servers scoped to this folder)
 - `circleci-mcp-server` (Read access): use `list_runs`, `get_run_failure_report`, `get_job_logs` and
-  `list_job_tests` for project `marlin-labs-demo/ledger-api` only. Never query other organizations or projects.
+  `list_job_tests` for this project only: slug `circleci/CVwexAEg37qHBXMDfJAQDA/2hChmQnJzKB62gf84dNmUq`
+  (a GitHub App project, so not `gh/...`), project ID `0db61a02-9181-4bb6-9c1f-51f94da164a6`. Never query other
+  organizations or projects.
+- Slack channels: `#builds` C0CM8SKKLBS (recording), `#builds-rehearsal` C0CL971P5EZ, `#eng`, `#releases` C0CM8SMHEGY.
 - `slack` (the Marlin Labs demo workspace only): read the thread you were pointed at with `slack_read_thread`.
   Posting (`slack_send_message`) asks the human first, and the post appears under the presenter's name, so start
   every message with "Claude Code:" and keep it to the facts: what failed, the fix, the branch or PR link.
