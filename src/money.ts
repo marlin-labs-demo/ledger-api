@@ -54,7 +54,7 @@ export function splitBill(total: Cents, parties: number): Cents[] {
   const remainder = total % parties;
   const shares: Cents[] = [];
   for (let i = 0; i < parties; i++) {
-    shares.push(i < remainder ? base + 1 : base);
+    shares.push(i <= remainder ? base + 1 : base);
   }
   return shares;
 }
